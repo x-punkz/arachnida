@@ -84,12 +84,12 @@ def url_validate(url: str) -> None | str:
             break
 
     if not is_valid_domain:
-        return f"{RED}In URL, [domain] is invalid.\n"
+        return f"{RED}In [url], [domain] is invalid.\n"
 
     if sep == ":":
         if (not (port.isascii() and port.isdigit())
                 or int(port) not in range(1, 65536)):
-            return f"{RED}In URL, [port] is invalid.\n"
+            return f"{RED}In [url], [port] is invalid.\n"
 
     return None
 
@@ -97,30 +97,30 @@ def url_validate(url: str) -> None | str:
 def path_validate_and_create(path: str) -> None | str:
     if os.path.exists(path):
         if not os.path.isdir(path):
-            return f"{RED}[path] is not a directory."
+            return f"{RED}{path} is not a directory."
 
         if not os.access(path, os.W_OK | os.X_OK):
-            return f"{RED}The directory in [path] is not writable."
+            return f"{RED} The directory in [path] is not writable."
     else:
         try:
             os.makedirs(path, exist_ok=True)
             print(
                 f"{GREEN}[INFO] The directory does not exist in the path!\n"
-                f"{GREEN}Created directory '{path}'"
+                f"{GREEN}Created directory '{path}'\n"
                 )
         except OSError as e:
-            return f"{RED}Cannot create directory '{path}': {e}"
+            return f"{RED}[ERROR] Cannot create directory '{path}': {e}\n"
 
     return None
 
 
 def arguments() -> tuple[bool, int, str, str]:
     parser = argparse.ArgumentParser(
-        prog='Spider',
+        prog='./spider',
         formatter_class=argparse.RawTextHelpFormatter,
-        description="The spider program allow you to extract all the images "
-        "from a website,\n recursively, by providing a url as a parameter.\n"
-        "By default, the program will download the following file "
+        description="  The spider program allow you to extract all the images "
+        "from a website,\n   recursively, by providing a url as a parameter.\n"
+        "\n  By default, the program will download the following file "
         "extensions:\n"
         "   .jpg/.jpeg, .png, .gif, .bmp",
         epilog='''Examples:
@@ -191,7 +191,7 @@ def get_page(url: str) -> tuple[str | None, str | None]:
             converted_data = data.decode(charset, errors="replace")
             return (converted_data, resp.url)
     except (OSError, HTTPException, ValueError) as e:
-        print(f"{RED}{e}\n")
+        print(f"\033[K{RED}[ERROR] {e}\n")
         return None, None
 
 
@@ -246,16 +246,20 @@ def extract_links_path(html: str) -> list[str]:
     link_line = re.findall(r"<a\s[^>]*>", html, re.IGNORECASE)
 
     for tag_a in link_line:
-        matchs = re.search(
-            r'\shref=(?:"([^\"]*)"|\'([^\']*)\'|([^\s>]+))',
-            tag_a,
-            re.IGNORECASE
-        )
-        if matchs and any(matchs.groups()):
-            links.append(
-                (matchs.group(1) or matchs.group(2) or matchs.group(3))
-                .replace("&amp;", "&")
-            )
+        href = get_attr("href", tag_a)
+        if not href:
+            continue
+
+        href = href.strip()
+        if not href or href.startswith("#"):
+            continue
+
+        has_scheme = re.match(r"[a-z][a-z0-9+.-]*:", href, re.IGNORECASE)
+        is_http = href.lower().startswith(("http://", "https://"))
+        if has_scheme and not is_http:
+            continue
+
+        links.append(href)
 
     return links
 
@@ -280,6 +284,7 @@ def resolve_dots(rest_url: str) -> str:
 def mount_url_path(url: str, path: str) -> str:
     scheme, _, origin, rest = split_url(url)
 
+    path = path.partition("#")[0]
     if path.startswith("//"):
         return scheme + ":" + path
 
@@ -287,7 +292,7 @@ def mount_url_path(url: str, path: str) -> str:
         return path
 
     if not path.startswith("/"):
-        # relative: usa a pasta da base (sem consulta)
+        # relative: uses the base folder (without checking)
         base_path = re.split(r"[?#]", rest, maxsplit=1)[0]
         folder = base_path[:base_path.rfind("/") + 1] or "/"
         path = folder + path
@@ -345,31 +350,20 @@ def download_images(url: str, dest_path: str) -> bool:
             content_len = resp.headers.get("Content-Length")
             with open(img_dest_path, "wb") as img_copy:
                 while True:
-                    if content_len and int(content_len) > 0:
-                        percent = (int(len_chunck) / int(content_len)) * 100
-                        block = int(percent // 5)
-                    else:
-                        # Depois ver esse if !!!!!
-                        percent = 100
-                        block = 100
-                    print(f" Progress... [{BLOCK * block:<20}]"
-                          f"{percent:.0f}%", end="\r", flush=True)
-
                     chunk = resp.read(32 * 1024)
                     len_chunck += len(chunk)
                     if chunk == b"":
                         break
                     img_copy.write(chunk)
             if content_len is not None and len_chunck != int(content_len):
-                raise OSError(f"\n\n{RED}[ERROR] Incomplete File.\n")
+                raise OSError(f"\n\n\033[K{RED}[ERROR] Incomplete File.\n")
 
-            print(f"\n Image '{img_name}' saved in {dest_path}.\n")
             return True
 
     except (OSError, HTTPException, ValueError) as e:
         if img_dest_path is not None and os.path.exists(img_dest_path):
             os.remove(img_dest_path)
-        print(f"{RED}{e}\n")
+        print(f"\033[K{RED}{e}\n")
 
         return False
 
@@ -382,7 +376,7 @@ def process_page(url: str, path: str, downloaded: set) -> list[str]:
 
     pure_html, final_url = get_page(url)
     if pure_html is None or final_url is None:
-        print(f"{RED}[ERROR] Html is not found.")
+        print(f"\033[K{RED}[ERROR] Html is not found.")
         return []
 
     images = extract_images_path(pure_html)
@@ -391,40 +385,77 @@ def process_page(url: str, path: str, downloaded: set) -> list[str]:
     mounted_path = [mount_url_path(final_url, image) for image in images]
     mount_path_link = [mount_url_path(final_url, link) for link in links]
 
-    print(f"{GREEN}[INFO] Starting download...")
-    for img in mounted_path:
+    len_img = len(set(mounted_path) - downloaded)
+    print(f"{GREEN}[INFO] Searching for images...")
+    if not len_img:
+        print(f"{YLW} No new images were found!")
+    else:
+        print(f"[*] New images found at this link: {len_img}\n")
+        print("[+] Starting download...")
+        print(f"[+] Saving images to '{path}'.\n")
+
+    for i, img in enumerate(mounted_path, 1):
+        # --- LOADING BAR FOR IMAGES ---
+        percent = (i / len(mounted_path)) * 100
+        block = int(percent // 5)
+        print(f"Progress... [{BLOCK * block:<20}"
+              f"\033[K]{percent:.0f}%", end="\r", flush=True)
+
         if img in downloaded:
             continue
+
         if not download_images(img, path):
             continue
 
         downloaded.add(img)
+    print("\n")
+    if len_img:
+        failed = len(set(mounted_path) - downloaded)
+        print(f"Downloaded images: {len_img - failed}")
+        if failed:
+            print(f"Failed images: {failed}")
+        print(f"{GREEN}[INFO] Download is completed!")
     return mount_path_link
 
 
+def host_normalize(url: str) -> str:
+    # Normalize host in redirect case, example: url.com -> www.url.com
+    return split_url(url)[2].lower().removeprefix("www.")
+
+
 def bfs(base: str, path: str, downloaded: set, limit: int) -> None:
+    base_host = host_normalize(base)
     visited = {base}
     curr_level = [base]
 
     for depth in range(limit + 1):
         next_level = []
-        print(f"{RED}{RED}Recursion depth: '{depth}'{RED}{RED}")
+        if not curr_level:
+            break
+
+        if depth > 0:
+            print(f"[*]     Depth level: '{depth}'")
+            print(f"[*]     Links found!: '{len(curr_level)}'\n")
+
         url_link = 1
         for link in curr_level:
-            print(f"{RED}{RED}Link: '{url_link}'{RED}{RED}")
+            if depth > 0:
+                print(f"{" "*8}Link: '{url_link}/{len(curr_level)}'")
+                print(f" Url link: {link}\n")
             extracted_links = process_page(link, path, downloaded)
+
             for x_link in extracted_links:
-                if x_link not in visited:
+                if (x_link not in visited and
+                   host_normalize(x_link) == base_host):
                     visited.add(x_link)
                     next_level.append(x_link)
             url_link += 1
+            print(f"{"-"*78}\n")
         curr_level = next_level
+        print(f"{"x"*78}\n")
 
 
-def main() -> None:
-    # ignored = len(mounted_path) - len(downloaded)
-    # print(f"{YLW}[INFO] {ignored} images duplicated or ignorated!")
-    # print(f"{GREEN}[INFO] Download is completed!")
+def spider() -> None:
     is_recursive, limit, path, url = arguments()
     downloaded = set()
 
@@ -433,43 +464,45 @@ def main() -> None:
     else:
         process_page(url, path, downloaded)
 
-def main2() -> None:
+    print(f"\n{GREEN}[INFO] All download is completed!")
+
+
+def main() -> None:
     try:
-        main()
+        print("                                                     ")
+        print("                                 .:-.                ")
+        print("                            .=#+.                    ")
+        print("                          .*+                        ")
+        print("                         -%:                         ")
+        print("                        *#.       :-*#%%#+=#=:       ")
+        print("                       *#      .%@+                  ")
+        print("                     .%#    .#@+. ***** *****  **  *****  *****"
+              "* ***** ")
+        print("              ..  =%#=%=  =@%-   !*     *!  ** *!  *!  ** *!   "
+              "  *!  **")
+        print("          -%@#+#+ *#.:-% *#.      !*!!  *!**!  !!  *!  *! *!!:!"
+              "  *!!*! ")
+        print("        +*-=   :@#=@#+:%=*#.         :! !!:    !:  !!  !! !:   "
+              "  !:  :!")
+        print("      :+%@@@@%*:#@@@@@%@@@%##=:. ::.: :  :     :   :: ::  : :::"
+              "  ::   :")
+        print("    =@@@@@@@@@@@#%@@@%@@%@%. =#@@@#-                 ")
+        print("   #@@@@@@@@@@@@@%@@%@%#@*:       :=#%*.             ")
+        print("  %@@@@@@@@@@@@@@%%%@:  -%-           .*#.           ")
+        print("  @@@@@@@@@@@@@@%*@*.    +#.            **           ")
+        print("  @@@@@@@@@@@@%#%#.      :%:             #-          ")
+        print("  *+       .:.#%-         +=             .*          ")
+        print(" .:         =@*           +:               +         ")
+        print("           *#.           .*.                         ")
+        print("          +%             .+.                         ")
+        print("         :-               :                          ")
+        print("                                                     ")
+        print("                                                     ")
+        print("Spider v1.0 Created by daniviei on 42 rio Copyright (c) 2026\n")
+        spider()
     except (KeyboardInterrupt):
         print(f"{RED}[ERROR] Keyboard interrupted!")
-    # print("                                                     ")
-    # print("                                 .:-.                ")
-    # print("                            .=#+.                    ")
-    # print("                          .*+                        ")
-    # print("                         -%:                         ")
-    # print("                        *#.       :-*#%%#+=#=:       ")
-    # print("                       *#      .%@+                  ")
-    # print("                     .%#    .#@+. ***** *****  **  *****  ****** **"
-    #       "*** ")
-    # print("              ..  =%#=%=  =@%-   !*     *!  ** *!  *!  ** *!     *!"
-    #       "  **")
-    # print("          -%@#+#+ *#.:-% *#.      !*!!  *!**!  !!  *!  *! *!!:!  *!"
-    #       "!*! ")
-    # print("        +*-=   :@#=@#+:%=*#.         :! !!:    !:  !!  !! !:     !:"
-    #       "  :!")
-    # print("      :+%@@@@%*:#@@@@@%@@@%##=:. ::.: :  :     :   :: ::  : :::  ::"
-    #       "   :")
-    # print("    =@@@@@@@@@@@#%@@@%@@%@%. =#@@@#-                 ")
-    # print("   #@@@@@@@@@@@@@%@@%@%#@*:       :=#%*.             ")
-    # print("  %@@@@@@@@@@@@@@%%%@:  -%-           .*#.           ")
-    # print("  @@@@@@@@@@@@@@%*@*.    +#.            **           ")
-    # print("  @@@@@@@@@@@@%#%#.      :%:             #-          ")
-    # print("  *+       .:.#%-         +=             .*          ")
-    # print(" .:         =@*           +:               +         ")
-    # print("           *#.           .*.                         ")
-    # print("          +%             .+.                         ")
-    # print("         :-               :                          ")
-    # print("                                                     ")
-    # print("                                                     ")
-    # # print("Spider v1.0 Created by daniviei on 42 rio\nCopyright (c) 2026")
-    # main()
 
 
 if __name__ == "__main__":
-    main2()
+    main()
