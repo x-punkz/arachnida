@@ -1,0 +1,109 @@
+uma imagem tem varios blocos marcadores como por exemplo:
+
+O JPEG tem o padrao JFIF (Jpeg File Interchange Format)
+ -formato de intercambio de arquivos jpeg-
+ (O JFIF é o "envelope" padrão criado para empacotar esses dados e garantir que qualquer
+  navegador ou programa consiga abrir a foto corretamente.)
+
+ Entao os marcadores sempre começam com o byte FF seguido do codigo identificador e
+ do tamanho do bloco.
+ Cada bloco tem funcoes especificas.
+
+Por exemplo:
+------------
+ No bloco 00000000:
+ Ele fica separado assim ('ffd8' 'ffe0' '0010' '4a46 4946 00''01 01''00' 0001)
+
+ - A posiçao 0x0000 (ff d8), é o SOI (Start Of Image), o inicio do arquivo.
+ ele indica ao sistema ou navegador q o arquivo começa aqui e q é um JPEG válido, apenas isso.
+
+ - Da posiçao 0x0002 a 0x0013 (ff e0 00 10 4a 46 49 46 00 01 01 00 00 01) É o cabeçalho JFIF
+ (APP0 - Application marker 0)
+ Ele define as propriedades basicas do formato JFIF, onde:
+
+   00 10:	    Tamanho do bloco (16 bytes) -> (16 é 10 em hex)
+   4a 46 49 46 00:  A string "JFIF\0", identificando o padrao.
+   01 01:	    É a versão do JFIF (1.01)
+   00:		    É a Unidade de densidade(Sem unidade, apenas proporçao de pixel)
+* do 00 01 em diante, ja faz parte do bloco 00000010 *
+   00 01 00 01:	    Proproçao 1:1 (pixels quadrados).
+   00 00:	    Sem miniatura (thumbnail) embutida
+
+           ------------------------------------------------------
+
+ - Da posiçao 0x0014 à 0x0099 (ff db 00 84 ...) é o DQT (Define Quantization Table)
+   o coraçao da compressao JPEG.
+   (ou seja, ate o proximo ff).
+  Sao as Tabelas de Quantizaçao
+  Nele contem matrizes usadas para descartar detalhes visuais imperceptiveis ao olho humamo,
+  reduzindo o tamanho do arquivo.
+
+   ff db:	    ff é o marcador e db é o codigo em hex especifico que significa
+                    "leia as tabelas de compressao matematicas a seguir"
+   00 84:	    tamanho do bloco (132 bytes)
+   Contem duas tabelas de 64 bytes cada:
+     a primeira (ID 00) controla a compressao de 'luminancia' (brilho/preto e branco)
+	(ff db 00 84 [00] 09 06...)
+     e a segunda (ID 01) controla a 'crominancia' (cor)
+	(...2d 2e 2b [01] 0a 0a...) apos esse 01 vem os 64 bytes da tabela de cor.
+
+           -----------------------------------------------------
+
+ - Da posicao 0x009a a 0x00ac ('ff c0 00 11' '08' '00 b7'...) é o SOF0 (Start Of Frame, baseline)
+  Informa que a imagem usa compressao padrao
+  (baseline DCT (Discrete Cosine Transform/Transformada Discreta de cosseno)) e define suas
+   dimensoes exatas e esquema de cores.
+
+   08:		   Precisao de 8 bits por canal de cor.
+   00 b7:	   Altura = 187 pixels (0x00b7 em decimal)
+   01 13:	   Largura = 275 pixels (0x0113 em decimal)
+   03:		   3 Componentes de cor (modelo YCbCr: Y = brilho, Cb = azul, Cr = vermelho)
+   01 22 00 / 02 11 01 / 03 11 01: Configura a subamostra de cor
+    (chroma subsampling 4:2:0 - a cor tem metade da resoluçao do brolho e associa cada canal
+    á sua tabela DQT
+
+           ----------------------------------------------------- 
+
+ - Da posiçao 0x00ad a 0x0157 (quatro blocos iniciados por ff c4) é o DHT (Define Huffman Table)
+   A Tabelas de Huffman define os dicionarios de compressao sem perdas (Condiçao de Huffman)
+    Usados para compactar os numeros gerados pela quantizaçao.
+   Existem 4 blocos sequencias:
+
+  1. 0x00ad (ff c4 00 1c 00 ...):    Tabela DC (valores medios) para luminancia
+  2. 0x00cb (ff c4 00 3d 10 ...):    Tabela AC (detalhes/bordas) para luminancia
+  3. 0x010a (ff c4 00 19 01 ...):    Tabela DC para crominancia (cor)
+  4, 0x0125 (ff c4 00 32 11 ...):    Tabela AC para crominancia (cor)
+
+	
+  * Quanto as tabelas DC e AC:
+      Quando a matemática da DCT analisa um bloco de 8×8 pixels, ela gera 64 números
+      que são divididos em dois tipos de informação para serem compactados pelas tabelas
+      de Huffman
+
+      DC (Direct current/ corrente continua):        Representa apenas o primeiro numero do
+						     bloco (a cor ou brilho medio geral
+						     daquele quadradinho de 8x8 pixels)
+
+      AC (Alternating Current/ Corrente Alternada):   Representa os outros 63 números do
+						      bloco, que guardam os detalhes finos,
+						      texturas, sombras e bordas dentro
+						      daquele quadradinho.
+						      (Os nomes DC e AC foram pegos emprestado
+						      da engenharia elétrica).
+
+           -----------------------------------------------------
+
+ -Da posiçao 0x0158 a 0x0165 (ff da 00 0c 03 01 00 02 11 03 11 00 3f 00) SOS (Start Of Scan)
+  Marca o fim dos metadados de configuraçao. Ele liga cada canal de cor (Y, Cb, Cr)
+   às tabelas de Huffman definidas no passo anterior e avisa o decodificador que
+   os proximos bytes sao a imagem propriamente dita.
+
+           -----------------------------------------------------
+
+ - Da posiçao 0x0166 até o final do trecho (2e 2d 11 55 ... 04 59 9c) é a (Entropy-Coded Data)
+  É o fluxo de bits comprimido que forma os pixels da imagem de 275 x 183.
+
+    * Sempre que o valor ff aparece nos dados da imagem, o padrao JPEG insere um byte 00
+      logo depois (como ff 00 nas linhas 000001e0 e 00000460) para que o leitor nao confunda
+      dados da foto com um novo marcador de comando.
+ 

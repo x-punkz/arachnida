@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+from datetime import datetime
+import argparse
+import struct
+import stat
+import os
+
+# Colors
+GREEN = "\033[32m[+] \033[0m"
+BLOCK = "\033[32m#\033[0m"
+RED = "\033[31m[*] \033[0m"
+YLW = "\033[33m[!] \033[0m"
+
+
+def arguments() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="./scorpion",
+        usage="%(prog)s [-h] FILE1 [FILE2 ...]",
+        formatter_class=argparse.RawTextHelpFormatter,
+        description="Description:\n"
+        "\n    Parse one or more image file to extract and display basic"
+        "\n    file attributes (such as creation date, file size, and "
+        "dimensions)\n    as well as embedded EXIF and other metadata."
+        "\n    Supports .jpg, .jpeg, .png, .gif and .bmp formats",
+        epilog="Example:\n"
+        "\n    ./scorpion image.jpg\n    ./scorpion image1.jpg image2.png"
+        " screenshot.bmp",
+        # for desable colored menu, uncomment color
+        # color=False
+    )
+    parser.add_argument("files", nargs="+", metavar="FILE")
+    arg = parser.parse_args()
+    return arg
+
+
+def detect_format(file: str) -> str | None:
+    with open(file, "rb") as image:
+        head = image.read(8)
+    if head.startswith(b"\xff\xd8\xff"):
+        return "jpeg"
+
+    if head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+
+    if head[:6] in (b"GIF87a", b"GIF89a"):
+        return "gif"
+
+    if head.startswith(b"BM"):
+        return "bmp"
+
+    return None
+
+
+def humanize_bytes(size: int, base=1024) -> str:
+    for unit in ['B', 'KB', 'MB', 'GB', 'TB']:
+        if size < base:
+            return f"{size:.2f} {unit}"
+        size /= base
+    return f"{size:.2f} PB"
+
+
+# def parse_jpeg():
+#     infos = {}
+
+
+# def parse_png():
+
+
+# def parse_bmp():
+
+
+# def parse_gif():
+
+
+def print_info(file: str) -> None:
+    info = os.stat(file)
+
+    size = humanize_bytes(info.st_size)
+    last_modif = datetime.fromtimestamp(
+        info.st_mtime
+        ).strftime("%d/%m/%Y, %H:%M:%S")
+    perms = stat.filemode(info.st_mode)
+    print(f"Image Name: {file}")
+    print(f"Size: {size}")
+    print(f"Last Modification: {last_modif}")
+    print(f"permissions: {perms}")
+
+
+def process_file(file: str) -> None:
+    img_format = detect_format(file)
+    if img_format is None:
+        raise ValueError("Unsupported or invalid image format")
+
+    print_info(file)
+
+
+def scorpion() -> None:
+    arg = arguments()
+    files = arg.files
+    for file in files:
+        try:
+            process_file(file)
+        except Exception as e:
+            print(f"{RED}{file}: {e}\n")
+        print(f"\n{'-'*70}\n")
+
+
+def main() -> None:
+    try:
+        scorpion()
+    except KeyboardInterrupt:
+        print(f"{RED}Keyboard Interrupted.")
+
+
+if __name__ == "__main__":
+    main()
