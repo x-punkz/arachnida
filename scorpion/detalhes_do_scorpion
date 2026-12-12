@@ -49,7 +49,7 @@ Por exemplo:
 
            -----------------------------------------------------
 
- - Da posicao 0x009a a 0x00ac ('ff c0 00 11' '08' '00 b7'...) é o SOF0 (Start Of Frame, baseline)
+ - Da posicao 0x009a a 0x00ac ('ff c0 00 11' '08' '00 b7' '01 13'...) é o SOF0 (Start Of Frame, baseline)
   Informa que a imagem usa compressao padrao
   (baseline DCT (Discrete Cosine Transform/Transformada Discreta de cosseno)) e define suas
    dimensoes exatas e esquema de cores.
@@ -106,4 +106,58 @@ Por exemplo:
     * Sempre que o valor ff aparece nos dados da imagem, o padrao JPEG insere um byte 00
       logo depois (como ff 00 nas linhas 000001e0 e 00000460) para que o leitor nao confunda
       dados da foto com um novo marcador de comando.
- 
+
+           ----------------------------------------------------
+
+- Na linha final 00002660 é o EOI (End Of Image)
+  Ali os dois ultimos bytes sao ff d9 (... bd 5f ec 27 ff d9)
+  Esse é o marcador oficial que diz ao sistema "A imagem acabou aqui"
+
+---------------------------------------------------------------------------
+
+                 Aqui esta a base da imagem usada p esse exemplo
+                 -----------------------------------------------
+
+00000000: ffd8 ffe0 0010 4a46 4946 0001 0100 0001  ......JFIF......   <---- SOI
+00000010: 0001 0000 'ffdb 0084 0009 0607 1313 1215  ................   <---- DQT
+00000020: 1313 1316 1615 1715 181a 1818 1517 1717  ................
+00000030: 1817 1717 1816 1715 1717 1a18 1d28 2018  .............( .
+00000040: 1a25 1b18 1721 3121 2529 2b2e 2e2e 181f  .%...!1!%)+.....
+00000050: 3338 332c 3729 2d2e 2b01 0a0a 0a0e 0d0e  383,7)-.+.......
+00000060: 1a10 101a 2f25 1f25 2f2f 2d2d 2d2d 2f2d  ..../%.%//----/-
+00000070: 2d2d 2d35 2f2d 2f2d 2b2f 352f 2d2d 2f2d  ---5/-/-+/5/--/-
+00000080: 2d2d 2d2d 2d2d 2d2d 2d2d 2d35 2d2d 2d2d  -----------5----
+00000090: 2d2d 2d2e 2d2d 2d2d 2d2d 'ffc0 0011 0800  ---.------......   <---- SOF0
+000000a0: b701 1303 0122 0002 1101 0311 01'ff c400  ....."..........   <---- DHT DC
+000000b0: 1c00 0002 0203 0101 0000 0000 0000 0000  ................
+000000c0: 0000 0304 0205 0001 0607 08'ff c400 3d10  ..............=.   <----DHT AC
+000000d0: 0001 0204 0404 0404 0405 0305 0101 0000  ................
+000000e0: 0102 1100 0321 3104 1241 5105 2261 7106  .....!1..AQ."aq.
+000000f0: 1381 9132 a1d1 f042 b1c1 e107 1423 52f1  ...2...B.....#R.
+00000100: 1562 8216 5372 92a2 3324 'ffc4 0019 0100  .b..Sr..3$......   <----DHT DC
+00000110: 0301 0101 0000 0000 0000 0000 0000 0001  ................
+00000120: 0203 0004 05'ff c400 3211 0002 0201 0203  ........2.......   <----DHT AC
+00000130: 0508 0201 0500 0000 0000 0001 0211 0312  ................
+00000140: 2104 3161 2241 51a1 f005 1314 7181 91c1  !.1a"AQ.....q...
+00000150: d132 52f1 0642 92b1 e1'ff da00 0c03 0100  .2R..B..........   <---- SOS
+00000160: 0211 0311 003f 00'2e 2d11 5539 1175 888a  .....?..-.U9.u..   <---- Entropy coded-data
+00000170: f9c8 8a23 d16a cab5 a221 36b5 d75e bd7b  ...#.j...!6..^.{
+00000180: c393 a551 c577 e87e f585 5621 8949 0b28  ...Q.w.~..V!.I.(
+00000190: 408a 6195 a620 4080 250a ad1b de34 92c4  @.a.. @.%....4..
+000001a0: 1a1e f6f5 864a 5c33 730b 7510 0220 80dc  .....J\3s.u.. ..
+000001b0: e406 74fc 24f7 ca7f b4fe 8751 d8b2 ea44  ..t.$......Q...D
+000001c0: 158d b7f9 eb12 4cb7 077d ba6e 3aee 2000  ......L..}.n:. .
+000001d0: 04b9 599c 3d74 1b9d bbed 1a09 7efa 7d0c  ..Y.=t......~.}.
+000001e0: 10a6 0b34 e6e6 6e6f c5d7 fdcd be'ff 00e6  ...4..no........   <---- Image Data com 00 na
+									     frente p n confundir
+									     com um marcador
+000001f0: 09a8 5bc9 a38f 5e9f b7de cf1f 2e19 47cf  ..[...^.......G.
+...
+00002640: 12cc 4953 5424 9595 0002 8b96 6773 1919  ..IST$......gs..
+00002650: 1c7d cd18 31c7 4cff 00b5 295f ee53 927a  .}..1.L...)_.S.z
+00002660: 9e58 c8c8 c814 bd5f ec27 ffd9            .X....._.'..       <---- EOI
+
+
+
+
+

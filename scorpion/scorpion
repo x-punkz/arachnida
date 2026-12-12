@@ -59,8 +59,27 @@ def humanize_bytes(size: int, base=1024) -> str:
     return f"{size:.2f} PB"
 
 
-# def parse_jpeg():
-#     infos = {}
+def parse_jpeg(file: str) -> dict:
+    # infos = {}
+    offset = 2  # offset é  o iterador, como se fosse o I percorrendo os segmentos, nao os bytes da imagem, ex: offset 0 = ff, 1 = D8 
+    with open(file, "rb") as f:
+        data = f.read()
+        while offset < len(data):
+            marker = data[offset + 1]
+            # offset + 2 é o tamanho do conteudo achado logo apos o marcador
+            # # unpack_from é um interpertador, ele converte o byte, pra um valor no formato q passamos, ex: >H
+            size = struct.unpack_from(">H", data, offset + 2)[0]
+
+            print(f"{marker:02X}, {size}")
+            if marker == 0xC0:
+                heigth = struct.unpack_from(">H", data, offset + 5)[0]
+                width = struct.unpack_from(">H", data, offset + 7)[0]
+                print(f"alt: {heigth}px, lar: {width}px\n")
+
+            if marker == 0xDA:
+                break
+            offset += 2 + size
+    # print(data)
 
 
 # def parse_png():
@@ -88,9 +107,12 @@ def print_info(file: str) -> None:
 
 def process_file(file: str) -> None:
     img_format = detect_format(file)
+    img_data = {}
+
     if img_format is None:
         raise ValueError("Unsupported or invalid image format")
-
+    if img_format == "jpeg":
+        img_data = parse_jpeg(file)
     print_info(file)
 
 
