@@ -158,6 +158,62 @@ Por exemplo:
 00002660: 9e58 c8c8 c814 bd5f ec27 ffd9            .X....._.'..       <---- EOI
 
 
+	---	EXIF     ---
+-----------------------------------------------------------
 
+ Talvez a coisa mais importante de uma imagem, porem, nao presente em quase todas vindas da internet
 
+ O EXIF é uma tabela. Ela começa com 2 bytes dizendo quantas linhas tem, e cada linha ocupa
+ sempre 12 bytes:
+     o ID da tag e o valor dela.
+ Como o tamanho é fixo, o salto de uma linha para a próxima é sempre +12.
+ No JPEG você pulava 2 + size, aqui pula 12.
 
+ Na grande maioria das fotos de câmera ou celular. Existem 3 tabelas:
+   A principal, a Exif e, se a foto tiver localização, a GPS.
+    Um detalhe:
+       o GPS só existe se o aparelho gravou a localização, então uma foto sem geotag não tem
+       essa tabela.
+IFD:
+ IFD é só o nome técnico dessas tabelas:
+    Image File Directory (diretório do arquivo de imagem).
+ Cada tabela é um IFD:
+   IFD0: a principal. Marca, modelo, data, software e os ponteiros para as outras duas.
+   ExifIFD: apontada pela tag 8769. Data original, exposição, ISO, lente.
+   GPS IFD: apontada pela tag 8825. Latitude e longitude.
+ 
+ O "0" do IFD0 é porque é o primeiro. Existe às vezes um IFD1, que guarda a miniatura da foto e
+ vem depois do IFD0 (o "próximo IFD" que aparece nos 4 bytes do final da tabela).
+
+ II e MM dizem em que ordem os números do TIFF estão gravados, e são os mesmos conceitos de
+  big e little-endian:
+    II (bytes 49 49) = Intel = little-endian (<)
+    MM (bytes 4D 4D) = Motorola = big-endian (>)
+
+ Dá para ver a diferença no número de verificação, o 42, que vem logo depois:
+    II:  49 49 2A 00   -> 2A 00 em little-endian = 42
+    MM:  4D 4D 00 2A   -> 00 2A em big-endian    = 42
+ Os bytes de 42 aparecem invertidos entre os dois, e é isso que vale para todos os números do EXIF:
+   se o cabeçalho é II, você lê tudo com <;
+   se é MM, com >.
+ Celulares Android e câmeras costumam usar II, e iPhones, MM.
+
+PORQUE?
+--------
+ é herança de hardware. Cada família de processador guardava números de um jeito:
+  os Intel gravam o byte menos significativo primeiro (little-endian),
+  e os Motorola (Macs antigos, vários servidores) gravam o mais significativo primeiro (big-endian)
+
+ O TIFF foi criado nesse cenário e deixou os dois valerem:
+  quem escreve o arquivo usa a ordem nativa da sua máquina, sem converter nada,
+  e avisa no cabeçalho (II ou MM) qual usou. Quem lê é que faz a adaptação
+ Hoje a ordem é mais uma escolha do software que grava do que do processador.
+ Por isso aparecem os dois tipos de arquivo.
+
+ TIFF (Tagged Image File Format) é um formato de imagem de 1986, muito usado em escaneamento e
+  em fotografia profissional.
+ A característica dele é essa organização em tags dentro de tabelas (IFDs).
+ Quando criaram o EXIF para guardar os dados das câmeras, em vez de inventar uma estrutura nova,
+ reaproveitaram o formato de metadados do TIFF e o colocaram dentro do segmento E1 do JPEG.
+ Por isso o conteúdo do E1, depois do Exif\0\0, é um cabeçalho TIFF
+ (II/MM, o 42, a posição do IFD0)

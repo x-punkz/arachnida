@@ -59,9 +59,8 @@ def humanize_bytes(size: int, base=1024) -> str:
     return f"{size:.2f} PB"
 
 
-def parse_jpeg(file: str) -> dict:
-    # infos = {}
-    offset = 2  # offset é  o iterador, como se fosse o I percorrendo os segmentos, nao os bytes da imagem, ex: offset 0 = ff, 1 = D8 
+def parse_jpeg(file: str, img_data: dict[str, str | int]) -> None:
+    offset = 2  # offset é  o iterador, como se fosse o I percorrendo os segmentos, nao os bytes da imagem, ex: offset 0 = ff, 1 = D8
     with open(file, "rb") as f:
         data = f.read()
         while offset < len(data):
@@ -71,16 +70,61 @@ def parse_jpeg(file: str) -> dict:
             size = struct.unpack_from(">H", data, offset + 2)[0]
 
             print(f"{marker:02X}, {size}")
-            if marker == 0xC0:
+            # get Version and Density of format
+            if marker == 0xE0:
+                if data[offset + 4:offset + 9] == b"JFIF\x00":
+                    major = data[offset + 9]
+                    minor = data[offset + 10]
+                    version = f"{major}.{minor:02d}"
+                    img_data["JFIF version"] = version
+
+                    dens_unit = data[offset + 11]
+                    x, y = struct.unpack_from(">HH", data, offset + 12)
+                    units = {0: "aspect ratio", 1: "dpi", 2: "dpcm"}
+                    unit_name = units.get(dens_unit, "unknown")
+                    img_data["Density"] = f"{x} x {y} {unit_name}"
+                    if dens_unit == 0:
+                        img_data["Density"] = f"{x}:{y} {unit_name}"
+
+            # get exif
+            if marker == 0xE1:
+                if data[offset + 4:offset + 10] == b"Exif\x00\x00":
+                    header = data[offset + 10: offset + 12]
+                    endian = {b"MM": ">", b"II": "<"}
+                    start_tiff = offset + 10
+                    tiff, pointer = struct.unpack_from(
+                                                      f"{endian[header]}HI",
+                                                      data,
+                                                      start_tiff + 2
+                                                      )
+                    ifd0 = start_tiff + pointer
+                    count_entry = struct.unpack_from(
+                                                     f"{endian[header]}H",
+                                                     data,
+                                                     ifd0
+                                                     )[0]
+                    print(f"~~~~~{count_entry}")
+
+            # get comment
+            if marker == 0xFE:
+                size_cmt = struct.unpack_from(">H", data, offset + 2)[0] - 2
+                start = offset + 4
+                comment = (data[offset + 4: start + size_cmt].decode(
+                          "utf-8",
+                          errors="replace")
+                        )
+                img_data["Comments"] = comment
+
+            # get height and width
+            if marker == 0xC0 or marker == 0xC2:
                 heigth = struct.unpack_from(">H", data, offset + 5)[0]
                 width = struct.unpack_from(">H", data, offset + 7)[0]
-                print(f"alt: {heigth}px, lar: {width}px\n")
+                img_data["Height"] = heigth
+                img_data["Width"] = width
 
             if marker == 0xDA:
                 break
             offset += 2 + size
-    # print(data)
-
 
 # def parse_png():
 
@@ -91,18 +135,9 @@ def parse_jpeg(file: str) -> dict:
 # def parse_gif():
 
 
-def print_info(file: str) -> None:
-    info = os.stat(file)
-
-    size = humanize_bytes(info.st_size)
-    last_modif = datetime.fromtimestamp(
-        info.st_mtime
-        ).strftime("%d/%m/%Y, %H:%M:%S")
-    perms = stat.filemode(info.st_mode)
-    print(f"Image Name: {file}")
-    print(f"Size: {size}")
-    print(f"Last Modification: {last_modif}")
-    print(f"permissions: {perms}")
+def print_info(metadata: dict[str, str | int]) -> None:
+    for key, value in metadata.items():
+        print(f"{key}: {value}")
 
 
 def process_file(file: str) -> None:
@@ -111,9 +146,23 @@ def process_file(file: str) -> None:
 
     if img_format is None:
         raise ValueError("Unsupported or invalid image format")
+
+    info = os.stat(file)
+    size = humanize_bytes(info.st_size)
+    last_modif = datetime.fromtimestamp(
+        info.st_mtime
+        ).strftime("%d/%m/%Y, %H:%M:%S")
+    perms = stat.filemode(info.st_mode)
+
+    img_data["Name"] = file
+    img_data["Size"] = size
+    img_data["Last Modification"] = last_modif
+    img_data["Permissions"] = perms
+
     if img_format == "jpeg":
-        img_data = parse_jpeg(file)
-    print_info(file)
+        parse_jpeg(file, img_data)
+
+    print_info(img_data)
 
 
 def scorpion() -> None:
