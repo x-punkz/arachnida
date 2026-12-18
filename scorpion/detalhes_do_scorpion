@@ -212,8 +212,79 @@ PORQUE?
 
  TIFF (Tagged Image File Format) é um formato de imagem de 1986, muito usado em escaneamento e
   em fotografia profissional.
+
  A característica dele é essa organização em tags dentro de tabelas (IFDs).
  Quando criaram o EXIF para guardar os dados das câmeras, em vez de inventar uma estrutura nova,
  reaproveitaram o formato de metadados do TIFF e o colocaram dentro do segmento E1 do JPEG.
  Por isso o conteúdo do E1, depois do Exif\0\0, é um cabeçalho TIFF
  (II/MM, o 42, a posição do IFD0)
+
+ Esses são as tags, e elas ficam organizadas em blocos chamados IFD.
+  É o mesmo raciocínio dos segmentos do JPEG, mas com entradas de tamanho fixo.
+
+ Um IFD é:
+    2 bytes   quantidade de entradas
+    N × 12    as entradas
+    4 bytes   posição do próximo IFD (0 = não tem)
+ Cada entrada tem 12 bytes:
+     Bytes     Campo
+       2	ID da tag (o "marcador")
+       2	tipo do valor
+       4	quantidade de valores
+       4	o valor, ou a posição dele, se não couber em 4 bytes
+
+ Tipos mais comuns:
+    1 byte, 2 texto, 3 número de 2 bytes, 4 número de 4 bytes, 5 racional
+     (dois números de 4 bytes: numerador e denominador, usado em exposição, GPS etc.).
+
+ Uma entrada lida com struct
+    aqui little-endian:
+      tag 0x0112 = Orientation, tipo 3, 1 valor, valor 1:
+ ------------
+  Python   
+     entry = bytes.fromhex("12010300 01000000 01000000")
+     struct.unpack_from("<HHII", entry, 0)    # (274, 3, 1, 1)
+ -----------
+  274 é 0x0112. O < vem do II do cabeçalho TIFF, como falamos.
+
+ IDs que mais importam:
+
+Bloco	ID	Tag
+IFD0    010E    descriçao da imagem
+	010F	marca da câmera
+	0110	modelo
+	0112	orientação
+	0131	software
+	0132	data/hora
+	013B	autor
+	8298	copyright
+	8769	ponteiro para o ExifIFD
+	8825	ponteiro para o GPS IFD
+ExifIFD 829A	tempo de exposiçao
+	829D	abertura (F)
+	8827	ISO
+	9003	data original da foto
+	920A	distancia focal
+	9286	comentario do usuario
+	A002	largura (pixels)
+	A003	altura (pixels)
+	A434	modelo da lente
+GPS IFD	0001	referencia da latitude (N/S, E/W)
+	0002	latitude
+	0003	referencia de longitute (L/O)
+	0004	longitude
+
+    IFD0: o endereço vem do cabeçalho TIFF.
+    ExifIFD: o endereço é o value da entrada 8769, contado a partir do endereço inicial  do tiff.
+    GPS IFD: o endereço é o value da entrada 8825, também a partir do endereo inicial do tiff.
+
+   Uma consequência: o mesmo ID pode significar coisas diferentes em tabelas diferentes.
+    O 0001 no GPS IFD é a referência da latitude, mas em outra tabela teria outro sentido.
+    Por isso, ao guardar o nome de uma tag, você vai precisar saber de qual tabela ela veio.
+
+
+  Os campos mais interessantes (data original, exposição, GPS) não estão no IFD0:
+   ficam em IFDs separados, e você chega neles por tags que guardam a posição.
+
+ !!! Como no cabeçalho TIFF, todas as posições (as de valores grandes, as dos ponteiros e as do
+   próximo IFD) são contadas a partir do início do TIFF, não do início do arquivo.

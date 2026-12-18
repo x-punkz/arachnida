@@ -11,6 +11,38 @@ BLOCK = "\033[32m#\033[0m"
 RED = "\033[31m[*] \033[0m"
 YLW = "\033[33m[!] \033[0m"
 
+IFD0_TAGS = {
+        0x010E: "Image Description",
+        0x010F: "Camera Make",
+        0x0110: "Camera Model",
+        0x0112: "Orientation",
+        0x0131: "Software",
+        0x0132: "Date/Time",
+        0x013B: "Author",
+        0x8298: "Copyright",
+        0x8769: "Exif IFD Pointer",
+        0x8825: "GPS IFD Pointer",
+    }
+
+EXIFIFD_TAGS = {
+        0x829A: "Exposure Time",
+        0x829D: "F-Number",
+        0x8827: "ISO",
+        0x9003: "Original Date/Time",
+        0x920A: "Focal Length",
+        0x9286: "User Comment",
+        0xA002: "Exif Width",
+        0xA003: "Exif Height",
+        0xA434: "Lens Model",
+    }
+
+GPS_TAGS = {
+        0x0001: "GPS Latitude Ref (N/S)",
+        0x0002: "GPS Latitude",
+        0x0003: "GPS Longitude Ref (E/W)",
+        0x0004: "GPS Longitude",
+    }
+
 
 def arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
@@ -59,7 +91,11 @@ def humanize_bytes(size: int, base=1024) -> str:
     return f"{size:.2f} PB"
 
 
-def parse_jpeg(file: str, img_data: dict[str, str | int]) -> None:
+def parse_jpeg(
+        file: str,
+        img_data: dict[str, str | int],
+        exif_data: dict[str, str | int]
+        ) -> None:
     offset = 2  # offset é  o iterador, como se fosse o I percorrendo os segmentos, nao os bytes da imagem, ex: offset 0 = ff, 1 = D8
     with open(file, "rb") as f:
         data = f.read()
@@ -69,7 +105,7 @@ def parse_jpeg(file: str, img_data: dict[str, str | int]) -> None:
             # # unpack_from é um interpertador, ele converte o byte, pra um valor no formato q passamos, ex: >H
             size = struct.unpack_from(">H", data, offset + 2)[0]
 
-            print(f"{marker:02X}, {size}")
+            # print(f"{marker:02X}, {size}")
             # get Version and Density of format
             if marker == 0xE0:
                 if data[offset + 4:offset + 9] == b"JFIF\x00":
@@ -103,7 +139,42 @@ def parse_jpeg(file: str, img_data: dict[str, str | int]) -> None:
                                                      data,
                                                      ifd0
                                                      )[0]
-                    print(f"~~~~~{count_entry}")
+
+                    if tiff == 42:
+                        pos = ifd0 + 2
+                        for i in range(count_entry):
+                            tag, kind, count, value = struct.unpack_from(
+                                f"{endian[header]}HHII",
+                                data, pos
+                                )
+                            # print(f"{tag:04X}")
+                            # print(f"tipo = {kind}, quantidade = {count}, valor = {value}")
+                            addr = start_tiff + value
+                            text = pos + 8
+
+                            name = IFD0_TAGS.get(tag, EXIFIFD_TAGS.get(tag))
+                            if name:
+                                if kind == 2:
+                                    if count <= 4:
+                                        data_value = data[text: text + count - 1]
+                                        exif_data[name] = data_value.decode(
+                                            "utf-8",
+                                            errors="replace"
+                                            )
+                                    else:
+                                        data_value = data[addr: addr + count - 1]
+                                        exif_data[name] = data_value.decode(
+                                            "utf-8",
+                                            errors="replace"
+                                            )
+
+                                if kind == 3 and count == 1:
+                                    info = struct.unpack_from(
+                                        f"{endian[header]}H",
+                                        data,
+                                        pos + 8)[0]
+                                    exif_data[name] = info
+                            pos += 12
 
             # get comment
             if marker == 0xFE:
@@ -135,14 +206,24 @@ def parse_jpeg(file: str, img_data: dict[str, str | int]) -> None:
 # def parse_gif():
 
 
-def print_info(metadata: dict[str, str | int]) -> None:
+def print_info(
+        metadata: dict[str, str | int],
+        exif: dict[str, str | int]
+        ) -> None:
+    print(f"Metadata\n{'-'*10}")
     for key, value in metadata.items():
         print(f"{key}: {value}")
+
+    if exif:
+        print(f"\nExif data\n{'-'*10}")
+        for key, value in exif.items():
+            print(f"{key}: {value}")
 
 
 def process_file(file: str) -> None:
     img_format = detect_format(file)
-    img_data = {}
+    img_metadata = {}
+    img_exif = {}
 
     if img_format is None:
         raise ValueError("Unsupported or invalid image format")
@@ -154,15 +235,16 @@ def process_file(file: str) -> None:
         ).strftime("%d/%m/%Y, %H:%M:%S")
     perms = stat.filemode(info.st_mode)
 
-    img_data["Name"] = file
-    img_data["Size"] = size
-    img_data["Last Modification"] = last_modif
-    img_data["Permissions"] = perms
+    img_metadata["Name"] = file
+    img_metadata["Size"] = size
+    img_metadata["Last Modification"] = last_modif
+    img_metadata["Permissions"] = perms
 
     if img_format == "jpeg":
-        parse_jpeg(file, img_data)
+        parse_jpeg(file, img_metadata, img_exif)
+        print()  # tirar depois, é so p espaço enquanto o exif n ta dentro do dict
 
-    print_info(img_data)
+    print_info(img_metadata, img_exif)
 
 
 def scorpion() -> None:
